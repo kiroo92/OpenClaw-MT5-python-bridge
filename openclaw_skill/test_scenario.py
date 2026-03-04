@@ -41,10 +41,246 @@ def run_test():
         print(f"❌ Failed to select {symbol}")
         return
 
+    # --- Part 1: Connection & Terminal Info ---
+    print_section("Part 1: Connection & Terminal Info")
+    term_info = mt5.terminal_info()
+    if term_info:
+        print(f"✅ Terminal: {term_info.name}")
+        print(f"   Path: {term_info.path}")
+        print(f"   Build: {term_info.build}")
+        print(f"   Trade Allowed: {term_info.trade_allowed}")
+    else:
+        print("❌ terminal_info() returned None")
+
+    # --- Part 2: Account Info ---
+    print_section("Part 2: Account Info (Balance, Equity, Margin, Leverage)")
+    acct = mt5.account_info()
+    if acct:
+        print(f"✅ Login:       {acct.login}")
+        print(f"   Balance:     {acct.balance:.2f} {acct.currency}")
+        print(f"   Equity:      {acct.equity:.2f} {acct.currency}")
+        print(f"   Margin:      {acct.margin:.2f}")
+        print(f"   Free Margin: {acct.margin_free:.2f}")
+        print(f"   Leverage:    1:{acct.leverage}")
+        print(f"   Profit:      {acct.profit:.2f}")
+        print(f"   Server:      {acct.server}")
+    else:
+        print("❌ account_info() returned None")
+
+    # --- Part 3: Symbol Info ---
+    print_section("Part 3: Symbol Info")
+    sym_info = mt5.symbol_info(symbol)
+    if sym_info:
+        print(f"✅ {symbol} Info:")
+        print(f"   Digits:      {sym_info.digits}")
+        print(f"   Spread:      {sym_info.spread}")
+        print(f"   Point:       {sym_info.point}")
+        print(f"   Volume Min:  {sym_info.volume_min}")
+        print(f"   Volume Max:  {sym_info.volume_max}")
+        print(f"   Volume Step: {sym_info.volume_step}")
+        print(f"   Trade Mode:  {sym_info.trade_mode}")
+    else:
+        print(f"❌ symbol_info({symbol}) returned None")
+
+    # --- Part 4: Real-time Tick Data ---
+    print_section("Part 4: Real-time Tick Data")
+    tick = mt5.symbol_info_tick(symbol)
+    if tick:
+        print(f"✅ {symbol} Tick:")
+        print(f"   Bid:    {tick.bid}")
+        print(f"   Ask:    {tick.ask}")
+        print(f"   Last:   {tick.last}")
+        print(f"   Volume: {tick.volume}")
+        print(f"   Time:   {datetime.fromtimestamp(tick.time)}")
+        spread_points = round((tick.ask - tick.bid) / sym_info.point)
+        print(f"   Spread: {spread_points} points")
+    else:
+        print(f"❌ symbol_info_tick({symbol}) returned None")
+        return  # Cannot continue without tick data
+
+    # --- Part 5: OHLC History (M1) ---
+    print_section("Part 5: OHLC History (M1 - Last 100 bars)")
+    from_ts = int((datetime.utcnow() - timedelta(days=2)).timestamp())
+    to_ts = int(datetime.utcnow().timestamp())
+    rates_m1 = mt5.copy_rates_range(symbol, mt5.TIMEFRAME_M1, from_ts, to_ts)
+    if rates_m1 is not None and len(rates_m1) > 0:
+        print(f"✅ Retrieved {len(rates_m1)} M1 bars")
+        last = rates_m1[-1]
+        print(f"   Latest Bar: O={last.open} H={last.high} L={last.low} C={last.close} V={last.tick_volume}")
+        print(f"   Bar Time:   {datetime.fromtimestamp(last.time)}")
+    else:
+        print("❌ copy_rates_range(M1) returned no data")
+
+    # --- Part 6: OHLC History (Multiple Timeframes) ---
+    print_section("Part 6: OHLC Multi-Timeframe Check")
+    timeframes = {
+        "M5":  mt5.TIMEFRAME_M5,
+        "M15": mt5.TIMEFRAME_M15,
+        "H1":  mt5.TIMEFRAME_H1,
+        "H4":  mt5.TIMEFRAME_H4,
+        "D1":  mt5.TIMEFRAME_D1,
+    }
+    for tf_name, tf_val in timeframes.items():
+        rates = mt5.copy_rates_range(symbol, tf_val, from_ts, to_ts)
+        count = len(rates) if rates is not None else 0
+        status = "✅" if count > 0 else "❌"
+        print(f"  {status} {tf_name}: {count} bars")
+
+    # --- Part 7: Market Buy Order ---
+    print_section("Part 7: Market Buy Order")
+    tick = mt5.symbol_info_tick(symbol)  # Refresh tick
+    req_buy = {
+        "action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": 0.01,
+        "type": mt5.ORDER_TYPE_BUY, "price": tick.ask,
+        "magic": 7001, "comment": "Test Part7 Buy",
+        "type_filling": mt5.ORDER_FILLING_IOC
+    }
+    res_buy = conn.root.exposed_order_send(req_buy)
+    buy_retcode = getattr(res_buy, 'retcode', 0)
+    buy_ticket = getattr(res_buy, 'order', 0)
+    if buy_retcode == 10009:
+        print(f"✅ Market Buy OK. Ticket: {buy_ticket}")
+    else:
+        print(f"❌ Market Buy Failed. Retcode: {buy_retcode}")
+    time.sleep(1)
+
+    # --- Part 8: Market Sell Order ---
+    print_section("Part 8: Market Sell Order")
+    tick = mt5.symbol_info_tick(symbol)
+    req_sell = {
+        "action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "volume": 0.01,
+        "type": mt5.ORDER_TYPE_SELL, "price": tick.bid,
+        "magic": 8001, "comment": "Test Part8 Sell",
+        "type_filling": mt5.ORDER_FILLING_IOC
+    }
+    res_sell = conn.root.exposed_order_send(req_sell)
+    sell_retcode = getattr(res_sell, 'retcode', 0)
+    sell_ticket = getattr(res_sell, 'order', 0)
+    if sell_retcode == 10009:
+        print(f"✅ Market Sell OK. Ticket: {sell_ticket}")
+    else:
+        print(f"❌ Market Sell Failed. Retcode: {sell_retcode}")
+    time.sleep(1)
+
+    # --- Part 9: Limit Order (Pending) ---
+    print_section("Part 9: Limit Order (Pending)")
+    tick = mt5.symbol_info_tick(symbol)
+    limit_price = round(tick.ask - 0.0030, 5)  # Buy Limit below market
+    req_limit = {
+        "action": mt5.TRADE_ACTION_PENDING, "symbol": symbol, "volume": 0.01,
+        "type": mt5.ORDER_TYPE_BUY_LIMIT, "price": limit_price,
+        "magic": 9001, "comment": "Test Part9 BuyLimit",
+        "type_filling": mt5.ORDER_FILLING_RETURN
+    }
+    res_limit = conn.root.exposed_order_send(req_limit)
+    limit_retcode = getattr(res_limit, 'retcode', 0)
+    limit_order_ticket = getattr(res_limit, 'order', 0)
+    if limit_retcode == 10009:
+        print(f"✅ Buy Limit placed at {limit_price}. Order: {limit_order_ticket}")
+    else:
+        print(f"❌ Buy Limit Failed. Retcode: {limit_retcode}")
+    time.sleep(1)
+
+    # --- Part 10: Stop Order (Pending) ---
+    print_section("Part 10: Stop Order (Pending)")
+    tick = mt5.symbol_info_tick(symbol)
+    stop_price = round(tick.ask + 0.0030, 5)  # Buy Stop above market
+    req_stop = {
+        "action": mt5.TRADE_ACTION_PENDING, "symbol": symbol, "volume": 0.01,
+        "type": mt5.ORDER_TYPE_BUY_STOP, "price": stop_price,
+        "magic": 10001, "comment": "Test Part10 BuyStop",
+        "type_filling": mt5.ORDER_FILLING_RETURN
+    }
+    res_stop = conn.root.exposed_order_send(req_stop)
+    stop_retcode = getattr(res_stop, 'retcode', 0)
+    stop_order_ticket = getattr(res_stop, 'order', 0)
+    if stop_retcode == 10009:
+        print(f"✅ Buy Stop placed at {stop_price}. Order: {stop_order_ticket}")
+    else:
+        print(f"❌ Buy Stop Failed. Retcode: {stop_retcode}")
+    time.sleep(1)
+
+    # --- Part 11: Order Modification (SL/TP) ---
+    print_section("Part 11: Order Modification (Add SL/TP to Part 7 Buy)")
+    # Find the position from Part 7
+    positions = mt5.positions_get(symbol=symbol)
+    pos_7 = [p for p in positions if p.magic == 7001] if positions else []
+    if pos_7:
+        p = pos_7[0]
+        tick = mt5.symbol_info_tick(symbol)
+        new_sl = round(tick.bid - 0.0050, 5)
+        new_tp = round(tick.bid + 0.0050, 5)
+        req_mod = {
+            "action": mt5.TRADE_ACTION_SLTP, "symbol": symbol,
+            "position": p.ticket, "sl": new_sl, "tp": new_tp,
+            "magic": 7001
+        }
+        res_mod = conn.root.exposed_order_send(req_mod)
+        mod_retcode = getattr(res_mod, 'retcode', 0)
+        if mod_retcode == 10009:
+            print(f"✅ Modified Ticket {p.ticket}: SL={new_sl}, TP={new_tp}")
+        else:
+            print(f"❌ Modification Failed. Retcode: {mod_retcode}")
+    else:
+        print("⚠️ No Part 7 position found to modify")
+
+    # --- Part 12: Partial Close & Order Cancellation ---
+    print_section("Part 12: Partial Close & Cancellation")
+    # 12a: Partial Close of Part 8 Sell (close half)
+    pos_8 = [p for p in mt5.positions_get(symbol=symbol) if p.magic == 8001] if mt5.positions_get(symbol=symbol) else []
+    if pos_8:
+        p = pos_8[0]
+        tick = mt5.symbol_info_tick(symbol)
+        partial_vol = round(p.volume / 2, 2)
+        if partial_vol < 0.01:
+            partial_vol = 0.01
+        req_partial = {
+            "action": mt5.TRADE_ACTION_DEAL, "symbol": symbol, "position": p.ticket,
+            "volume": partial_vol, "type": mt5.ORDER_TYPE_BUY,  # Opposite of Sell
+            "price": tick.ask, "magic": 8001, "comment": "Partial Close",
+            "type_filling": mt5.ORDER_FILLING_IOC
+        }
+        res_partial = conn.root.exposed_order_send(req_partial)
+        partial_retcode = getattr(res_partial, 'retcode', 0)
+        if partial_retcode == 10009:
+            print(f"✅ Partial Close OK ({partial_vol} lots of Ticket {p.ticket})")
+        else:
+            print(f"❌ Partial Close Failed. Retcode: {partial_retcode}")
+    else:
+        print("⚠️ No Part 8 position found for partial close")
+
+    # 12b: Cancel the Limit Order from Part 9
+    time.sleep(1)
+    pending_orders = mt5.orders_get(symbol=symbol)
+    order_9 = [o for o in pending_orders if o.magic == 9001] if pending_orders else []
+    if order_9:
+        req_cancel = {"action": mt5.TRADE_ACTION_REMOVE, "order": order_9[0].ticket}
+        res_cancel = conn.root.exposed_order_send(req_cancel)
+        cancel_retcode = getattr(res_cancel, 'retcode', 0)
+        if cancel_retcode == 10009:
+            print(f"✅ Cancelled Limit Order {order_9[0].ticket}")
+        else:
+            print(f"❌ Cancel Failed. Retcode: {cancel_retcode}")
+    else:
+        print("⚠️ No Part 9 limit order found to cancel")
+
+    # 12c: Cancel the Stop Order from Part 10
+    order_10 = [o for o in pending_orders if o.magic == 10001] if pending_orders else []
+    if order_10:
+        req_cancel2 = {"action": mt5.TRADE_ACTION_REMOVE, "order": order_10[0].ticket}
+        res_cancel2 = conn.root.exposed_order_send(req_cancel2)
+        cancel2_retcode = getattr(res_cancel2, 'retcode', 0)
+        if cancel2_retcode == 10009:
+            print(f"✅ Cancelled Stop Order {order_10[0].ticket}")
+        else:
+            print(f"❌ Cancel Failed. Retcode: {cancel2_retcode}")
+    else:
+        print("⚠️ No Part 10 stop order found to cancel")
+
     # --- Part 13: Latency & Connectivity Check ---
     print_section("Part 13: Latency & Connectivity Check")
     start_time = time.time()
-    tick = mt5.symbol_info_tick(symbol)
+    tick = mt5.symbol_info_tick(symbol)  # Refresh tick
     latency_ms = (time.time() - start_time) * 1000
     print(f"✅ Roundtrip Latency: {latency_ms:.2f} ms")
     if latency_ms > 200: # TDD Expectation
@@ -68,7 +304,7 @@ def run_test():
     print_section("Part 15: Pre-Trade Margin Validation")
     lot_size = 1.0
     margin = mt5.order_calc_margin(mt5.ORDER_TYPE_BUY, symbol, lot_size, tick.ask)
-    acct = mt5.account_info()
+    acct = mt5.account_info()  # Refresh account info
     if margin is not None:
         print(f"✅ Margin for {lot_size} lots: {margin:.2f} {acct.currency}")
         if acct.margin_free < margin:
@@ -81,7 +317,7 @@ def run_test():
     # --- Part 16: Symbol Filling Mode Check ---
     print_section("Part 16: Filling Mode Check")
     # This acts as a discovery TDD
-    sym_info = mt5.symbol_info(symbol)
+    sym_info = mt5.symbol_info(symbol)  # Refresh symbol info
     filling_modes = sym_info.filling_mode
     print(f"✅ Raw Filling Mode Flag: {filling_modes}")
     # Interpret flags (1=FOK, 2=IOC, 3=Both generally)
